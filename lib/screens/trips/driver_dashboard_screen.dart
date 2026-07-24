@@ -7,6 +7,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/booking_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../theme/app_theme.dart';
+import '../profile/profile_screen.dart';
+import 'create_trip_screen.dart';
 
 class DriverReservationsScreen extends StatefulWidget {
   const DriverReservationsScreen({super.key});
@@ -52,6 +54,11 @@ class _DriverReservationsScreenState extends State<DriverReservationsScreen> {
     final confirmed = bookings.where((booking) => booking.isConfirmed).length;
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openCreateTrip,
+        icon: const Icon(Icons.add_road_rounded),
+        label: const Text('Créer une course'),
+      ),
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -143,6 +150,57 @@ class _DriverReservationsScreenState extends State<DriverReservationsScreen> {
     await context.read<BookingProvider>().fetchDriverBookings(user.id);
   }
 
+  Future<void> _openCreateTrip() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const CreateTripScreen()));
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
+  }
+
+  Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Déconnexion'),
+        content: const Text('Voulez-vous vraiment quitter votre session ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Se déconnecter'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    await context.read<LocationProvider>().stopLocationTracking();
+    if (!mounted) return;
+    await context.read<AuthProvider>().signOut();
+  }
+
+  void _handleMenuAction(String action) {
+    switch (action) {
+      case 'create':
+        _openCreateTrip();
+        return;
+      case 'profile':
+        _openProfile();
+        return;
+      case 'logout':
+        _logout();
+        return;
+    }
+  }
+
   Future<void> _validateBooking(
     BuildContext context,
     BookingModel booking,
@@ -214,7 +272,39 @@ class _DriverReservationsScreenState extends State<DriverReservationsScreen> {
         ),
         IconButton(
           onPressed: _refreshBookings,
+          tooltip: 'Actualiser',
           icon: const Icon(Icons.refresh_rounded),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Menu chauffeur',
+          onSelected: _handleMenuAction,
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: 'create',
+              child: ListTile(
+                leading: Icon(Icons.add_road_rounded),
+                title: Text('Créer une course'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'profile',
+              child: ListTile(
+                leading: Icon(Icons.person_rounded),
+                title: Text('Mon profil'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'logout',
+              child: ListTile(
+                leading: Icon(Icons.logout_rounded),
+                title: Text('Se déconnecter'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
         ),
       ],
     );

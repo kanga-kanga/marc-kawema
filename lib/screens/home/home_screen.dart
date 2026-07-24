@@ -18,6 +18,7 @@ import '../../providers/trip_provider.dart';
 import '../../theme/app_theme.dart';
 import '../profile/profile_screen.dart';
 import '../trips/driver_dashboard_screen.dart';
+import '../trips/explore_trips_screen.dart';
 
 const String _mapTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const String _mapAttribution = '© OpenStreetMap contributors © CARTO';
@@ -73,7 +74,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       _initializeLiveMap();
     });
 
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+    // Rebuilding FlutterMap every second is expensive on physical devices.
+    // A 10-second refresh is sufficient for the displayed ETA.
+    _ticker = Timer.periodic(const Duration(seconds: 10), (_) {
       if (mounted) {
         setState(() {});
       }
@@ -89,17 +92,17 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   Future<void> _initializeLiveMap() async {
     final locationProvider = context.read<LocationProvider>();
-    final authProvider = context.read<AuthProvider>();
+
+    if (locationProvider.isTracking) {
+      await locationProvider.stopLocationTracking();
+    }
+
+    locationProvider.subscribeToDriverLocations();
 
     final hasPermission = await locationProvider.requestLocationPermission();
     if (!mounted || !hasPermission) return;
 
     await locationProvider.getCurrentLocation();
-    locationProvider.subscribeToDriverLocations();
-
-    if (authProvider.user?.isDriver ?? false) {
-      await locationProvider.startLocationTracking(authProvider.user!.id);
-    }
   }
 
   TripModel? _selectedTrip(List<TripModel> trips) {
@@ -320,7 +323,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                         subtitle: 'UNILU, Lubumbashi',
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 8),
+                    _buildTopTripsButton(context),
+                    const SizedBox(width: 8),
                     _buildTopProfileButton(context),
                   ],
                 ),
@@ -675,6 +680,27 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
+  Widget _buildTopTripsButton(BuildContext context) {
+    return Tooltip(
+      message: 'Voir les courses',
+      child: Material(
+        color: Colors.white,
+        shape: const CircleBorder(),
+        elevation: 4,
+        child: IconButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ExploreTripsScreen()),
+          ),
+          icon: const Icon(
+            Icons.directions_bus_rounded,
+            color: AppTheme.primaryColor,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLocationPill({required String title, required String subtitle}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -778,12 +804,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     required TripModel? primaryTrip,
   }) {
     if (loading && trips.isEmpty) {
-      return _buildSheetContainer(
-        const SizedBox(
-          height: 180,
-          child: Center(child: CircularProgressIndicator()),
-        ),
-      );
+      return _buildSheetContainer(_buildNoTripsSheet(context, isLoading: true));
     }
 
     Widget content;
@@ -794,7 +815,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _buildSelectedRideSheet(context, primaryTrip),
       );
     } else {
-      content = const SizedBox.shrink();
+      content = _buildSheetContainer(_buildNoTripsSheet(context));
     }
 
     return AnimatedSwitcher(
@@ -807,6 +828,89 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         child: child,
       ),
       child: content,
+    );
+  }
+
+  Widget _buildNoTripsSheet(BuildContext context, {bool isLoading = false}) {
+    return Column(
+      key: const ValueKey('no-trips-sheet'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Center(
+          child: Container(
+            width: 42,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.14),
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            const Icon(
+              Icons.directions_bus_outlined,
+              color: AppTheme.primaryColor,
+              size: 30,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isLoading
+                        ? 'Recherche des courses…'
+                        : 'Aucune course disponible',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    isLoading
+                        ? 'Vous pouvez continuer à utiliser l’application pendant le chargement.'
+                        : 'Une réservation sera possible dès qu’un chauffeur publiera une course.',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: isLoading
+                    ? null
+                    : () => context.read<TripProvider>().fetchActiveTrips(),
+                icon: isLoading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+                label: Text(isLoading ? 'Chargement' : 'Actualiser'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ExploreTripsScreen()),
+                ),
+                icon: const Icon(Icons.search_rounded),
+                label: const Text('Voir les courses'),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 

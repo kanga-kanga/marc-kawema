@@ -13,9 +13,10 @@ import '../models/driver_location_model.dart';
 class LocationService {
   final supabase = Supabase.instance.client;
   final logger = Logger();
-  
+
   StreamSubscription<Position>? _positionStream;
   Timer? _updateTimer;
+  bool _locationUpdateInProgress = false;
 
   Future<bool> requestLocationPermission() async {
     try {
@@ -38,10 +39,19 @@ class LocationService {
       final hasPermission = await requestLocationPermission();
       if (!hasPermission) return null;
 
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-      return position;
+      final lastKnownPosition = await Geolocator.getLastKnownPosition();
+
+      try {
+        return await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 10),
+        );
+      } on TimeoutException {
+        logger.w(
+          'GPS indisponible, utilisation de la dernière position connue.',
+        );
+        return lastKnownPosition;
+      }
     } catch (e) {
       logger.e('Get current location error: $e');
       return null;
@@ -50,20 +60,13 @@ class LocationService {
 
   Future<void> startLocationTracking(String driverId) async {
     try {
-      // Initial update
-      final position = await getCurrentLocation();
-      if (position != null) {
-        await _updateDriverLocation(driverId, position);
-      }
+      _updateTimer?.cancel();
+      await _publishDriverLocation(driverId);
 
-      // Update every 5 seconds (Yango-like fluid tracking)
       _updateTimer = Timer.periodic(
-        const Duration(seconds: 5),
-        (_) async {
-          final position = await getCurrentLocation();
-          if (position != null) {
-            await _updateDriverLocation(driverId, position);
-          }
+        const Duration(seconds: AppConfig.locationUpdateIntervalSeconds),
+        (_) {
+          unawaited(_publishDriverLocation(driverId));
         },
       );
     } catch (e) {
@@ -71,10 +74,26 @@ class LocationService {
     }
   }
 
+  Future<void> _publishDriverLocation(String driverId) async {
+    if (_locationUpdateInProgress) return;
+    _locationUpdateInProgress = true;
+
+    try {
+      final position = await getCurrentLocation();
+      if (position != null) {
+        await _updateDriverLocation(driverId, position);
+      }
+    } finally {
+      _locationUpdateInProgress = false;
+    }
+  }
+
   Future<void> stopLocationTracking() async {
     try {
       _updateTimer?.cancel();
-      _positionStream?.cancel();
+      _updateTimer = null;
+      await _positionStream?.cancel();
+      _positionStream = null;
     } catch (e) {
       logger.e('Stop location tracking error: $e');
     }
@@ -82,15 +101,12 @@ class LocationService {
 
   Future<void> _updateDriverLocation(String driverId, Position position) async {
     try {
-      await supabase.from('drivers_location').upsert(
-        {
-          'driver_id': driverId,
-          'latitude': position.latitude,
-          'longitude': position.longitude,
-          'updated_at': DateTime.now().toIso8601String(),
-        },
-        onConflict: 'driver_id',
-      );
+      await supabase.from('drivers_location').upsert({
+        'driver_id': driverId,
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'driver_id');
     } catch (e) {
       logger.e('Update driver location error: $e');
     }
@@ -101,7 +117,8 @@ class LocationService {
       final data = await supabase
           .from('drivers_location')
           .select()
-          .order('updated_at', ascending: false);
+          .order('updated_at', ascending: false)
+          .timeout(const Duration(seconds: 12));
 
       return (data as List)
           .map((item) => DriverLocationModel.fromJson(item))
@@ -124,16 +141,27 @@ class LocationService {
 
   double calculateDistance(double lat1, double lon1, double lat2, double lon2) {
     const p = 0.017453292519943295;
-    final a = 0.5 -
+    final a =
+        0.5 -
         math.cos((lat2 - lat1) * p) / 2 +
-        math.cos(lat1 * p) * math.cos(lat2 * p) * (1 - math.cos((lon2 - lon1) * p)) / 2;
+        math.cos(lat1 * p) *
+            math.cos(lat2 * p) *
+            (1 - math.cos((lon2 - lon1) * p)) /
+            2;
     return 12742 * math.asin(math.sqrt(a));
   }
 
   /// Calculates ETA in minutes using the free OSRM public API
-  Future<int?> getEtaOSRM(double lat1, double lon1, double lat2, double lon2) async {
+  Future<int?> getEtaOSRM(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) async {
     try {
-      final url = Uri.parse('http://router.project-osrm.org/route/v1/driving/$lon1,$lat1;$lon2,$lat2?overview=false');
+      final url = Uri.parse(
+        'http://router.project-osrm.org/route/v1/driving/$lon1,$lat1;$lon2,$lat2?overview=false',
+      );
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final data = json.decode(response.body);

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/location_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../theme/app_theme.dart';
 import '../auth/login_screen.dart';
@@ -261,6 +262,8 @@ class ProfileScreen extends StatelessWidget {
 
     if (confirmed != true || !context.mounted) return;
 
+    await context.read<LocationProvider>().stopLocationTracking();
+    if (!context.mounted) return;
     await context.read<AuthProvider>().signOut();
     if (!context.mounted) return;
 

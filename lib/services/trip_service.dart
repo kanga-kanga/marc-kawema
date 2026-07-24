@@ -42,11 +42,10 @@ class TripService {
           .from('trips')
           .select()
           .inFilter('status', ['pending', 'active'])
-          .order('created_at', ascending: false);
+          .order('created_at', ascending: false)
+          .timeout(const Duration(seconds: 12));
 
-      return (data as List)
-          .map((item) => TripModel.fromJson(item))
-          .toList();
+      return (data as List).map((item) => TripModel.fromJson(item)).toList();
     } catch (e) {
       logger.e('Get active trips error: $e');
       return [];
@@ -61,9 +60,7 @@ class TripService {
           .eq('driver_id', driverId)
           .order('created_at', ascending: false);
 
-      return (data as List)
-          .map((item) => TripModel.fromJson(item))
-          .toList();
+      return (data as List).map((item) => TripModel.fromJson(item)).toList();
     } catch (e) {
       logger.e('Get driver trips error: $e');
       return [];
@@ -73,17 +70,14 @@ class TripService {
   Future<void> updateTripStatus(String tripId, String status) async {
     try {
       final Map<String, dynamic> updates = {'status': status};
-      
+
       if (status == 'active') {
         updates['started_at'] = DateTime.now().toIso8601String();
       } else if (status == 'completed') {
         updates['completed_at'] = DateTime.now().toIso8601String();
       }
 
-      await supabase
-          .from('trips')
-          .update(updates)
-          .eq('id', tripId);
+      await supabase.from('trips').update(updates).eq('id', tripId);
     } catch (e) {
       logger.e('Update trip status error: $e');
       rethrow;
@@ -99,7 +93,7 @@ class TripService {
           .select('available_seats')
           .eq('id', tripId)
           .single();
-      
+
       int currentSeats = tripData['available_seats'] as int;
       int newSeats = currentSeats - bookedSeats;
 
